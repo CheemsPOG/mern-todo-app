@@ -1,0 +1,29 @@
+pipeline {
+    agent any
+    options {
+        disableConcurrentBuilds()
+    }
+    environment {
+        DEPLOY_DIR = "${env.DEPLOY_DIR ?: '/workspace'}"
+    }
+    stages {
+        stage('Publish images') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'dockerhub', usernameVariable: 'DOCKERHUB_USERNAME', passwordVariable: 'DOCKERHUB_TOKEN')]) {
+                    sh '''
+                        set -eu
+                        cd "${DEPLOY_DIR}"
+                        echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+                        docker build -t "$DOCKERHUB_USERNAME/todo-backend:${BUILD_NUMBER}" -t "$DOCKERHUB_USERNAME/todo-backend:latest" ./backend
+                        docker build --build-arg REACT_APP_API_URL=/api -t "$DOCKERHUB_USERNAME/todo-frontend:${BUILD_NUMBER}" -t "$DOCKERHUB_USERNAME/todo-frontend:latest" ./frontend
+                        docker push "$DOCKERHUB_USERNAME/todo-backend:${BUILD_NUMBER}"
+                        docker push "$DOCKERHUB_USERNAME/todo-backend:latest"
+                        docker push "$DOCKERHUB_USERNAME/todo-frontend:${BUILD_NUMBER}"
+                        docker push "$DOCKERHUB_USERNAME/todo-frontend:latest"
+                        docker logout
+                    '''
+                }
+            }
+        }
+    }
+}

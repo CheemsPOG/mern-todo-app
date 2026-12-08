@@ -1,0 +1,21 @@
+name: todo-jenkins
+
+services:
+  jenkins:
+    build: ./jenkins
+    restart: unless-stopped
+    user: root
+    ports:
+      - "8081:8080"
+      - "50001:50000"
+    environment:
+      DEPLOY_DIR: /workspace
+      JAVA_OPTS: "-Djenkins.install.runSetupWizard=false"
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - //var/run/docker.sock:/var/run/docker.sock
+      - .:/workspace
+      - ./jenkins/init.groovy.d:/var/jenkins_home/init.groovy.d
+
+volumes:
+  jenkins_home:

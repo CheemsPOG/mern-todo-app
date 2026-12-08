@@ -1,0 +1,17 @@
+pipeline {
+    agent any
+    options {
+        disableConcurrentBuilds()
+    }
+    stages {
+        stage('Build images') {
+            steps {
+                sh '''
+                    set -eu
+                    cd "${DEPLOY_DIR:-/workspace}"
+                    docker compose build backend frontend
+                '''
+            }
+        }
+    }
+}
