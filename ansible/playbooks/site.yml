@@ -1,0 +1,10 @@
+---
+# Installs Docker on the VPS, clones this repo, and starts docker-compose.prod.yml.
+# GitHub Actions and Jenkins still publish images. This playbook only pulls them.
+
+- name: Install Docker and deploy the MERN todo stack
+  hosts: todo
+  become: true
+  roles:
+    - docker
+    - app

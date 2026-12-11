@@ -1,0 +1,16 @@
+---
+app_user: azureuser
+app_dir: /opt/mern-todo-app
+github_repo: https://github.com/CheemsPOG/mern-todo-app.git
+github_version: main
+
+dockerhub_username: cheemspoggers
+image_tag: latest
+
+# Public Hub images can be pulled without a token. Set vault_dockerhub_token to log in.
+dockerhub_token: "{{ vault_dockerhub_token | default('', true) }}"
+jwt_secret: "{{ vault_jwt_secret | default('dev-only-change-me', true) }}"
+gmail_username: "{{ vault_gmail_username | default('', true) }}"
+gmail_password: "{{ vault_gmail_password | default('', true) }}"
+grafana_admin_user: admin
+grafana_admin_password: "{{ vault_grafana_admin_password | default('admin', true) }}"

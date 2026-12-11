@@ -1,0 +1,37 @@
+---
+- name: Clone the application repository
+  ansible.builtin.git:
+    repo: "{{ github_repo }}"
+    dest: "{{ app_dir }}"
+    version: "{{ github_version }}"
+    force: true
+
+- name: Write the production environment file
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ app_dir }}/.env"
+    mode: "0600"
+
+- name: Log in to Docker Hub when a token is set
+  ansible.builtin.command:
+    cmd: docker login -u {{ dockerhub_username }} --password-stdin
+    stdin: "{{ dockerhub_token }}"
+  no_log: true
+  changed_when: false
+  when: dockerhub_token | length > 0
+
+- name: Pull Hub images and start the production stack
+  ansible.builtin.command:
+    cmd: docker compose -f docker-compose.prod.yml up -d --pull always
+    chdir: "{{ app_dir }}"
+  register: compose_up
+  changed_when: compose_up.stderr is search('Started|Created|Pulled|Recreated')
+
+- name: Wait until the API and MongoDB are healthy
+  ansible.builtin.uri:
+    url: http://127.0.0.1:8000/health
+    status_code: 200
+  register: health
+  retries: 18
+  delay: 10
+  until: health.status == 200

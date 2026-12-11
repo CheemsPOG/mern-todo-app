@@ -1,0 +1,9 @@
+# Copy to terraform.tfvars (that file is gitignored).
+# location             = "southeastasia"
+# resource_group_name  = "mern-todo-tf"
+# vm_size              = "Standard_B2s"
+# admin_username       = "azureuser"
+
+# Contents of the public key only, one line. Example:
+# ssh-keygen -y -f C:\Users\LENOVO\Downloads\my-free-vps_key.pem
+ssh_public_key = "ssh-ed25519 AAAA...replace-with-your-public-key"

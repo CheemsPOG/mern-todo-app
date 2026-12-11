@@ -25,3 +25,17 @@ yarn-error.log*
 jenkins-cookies.txt
 crumb.json
 
+# Terraform local state and secrets
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!terraform.tfvars.example
+crash.log
+override.tf
+override.tf.json
+
+# Ansible secrets
+ansible/group_vars/vault.yml
+.vault_pass
+
