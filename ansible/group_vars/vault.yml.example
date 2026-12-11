@@ -1,8 +1,0 @@
----
-# Copy to vault.yml in this same folder. Do not commit vault.yml.
-# Optional encryption: ansible-vault encrypt group_vars/vault.yml
-vault_jwt_secret: "replace-with-a-long-random-string"
-vault_grafana_admin_password: "admin"
-vault_dockerhub_token: ""
-vault_gmail_username: ""
-vault_gmail_password: ""

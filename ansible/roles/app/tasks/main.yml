@@ -10,7 +10,17 @@
   ansible.builtin.template:
     src: env.j2
     dest: "{{ app_dir }}/.env"
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
     mode: "0600"
+
+- name: Give the SSH user ownership of the app directory
+  ansible.builtin.file:
+    path: "{{ app_dir }}"
+    state: directory
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    recurse: true
 
 - name: Log in to Docker Hub when a token is set
   ansible.builtin.command:

@@ -1,8 +1,36 @@
 # MERN Todo — DevOps capstone
 
-React, Express, and MongoDB, packaged with Docker. Monitoring stays in Compose. GitHub Actions and Jenkins publish the frontend and backend images to Docker Hub. Terraform creates an Azure VM (the VPS). Ansible installs Docker on that VM and starts `docker-compose.prod.yml`. No domain or HTTPS is required; the public URL is `http://<vm-ip>:3080`.
+React, Express, and MongoDB, packaged with Docker. Prometheus and Grafana watch the host, MongoDB, and the API. GitHub Actions and Jenkins publish the frontend and backend images to Docker Hub. Terraform creates the Azure VM. Ansible installs Docker on that VM and starts `docker-compose.prod.yml`.
 
-## Secrets (set these yourself)
+No domain or HTTPS. After Terraform and Ansible, the app is `http://<public-ip>:3080`.
+
+| URL | What it is |
+| --- | --- |
+| `http://<public-ip>:3080` | Todo app |
+| `http://<public-ip>:8000/health` | API health. Expect `{"status":"ok","database":"connected"}` |
+| `http://<public-ip>:9090` | Prometheus. Targets `backend`, `node`, `mongodb`, and `prometheus` should be **UP** |
+| `http://<public-ip>:3001` | Grafana. Dashboards: host hardware and MongoDB status |
+
+The Terraform defaults are resource group `mern-todo-tf`, region **Korea Central**, size **Standard_B2ls_v2** (2 vCPUs, 4 GiB). The SSH user is whatever you set in `terraform.tfvars` and the Ansible inventory.
+
+## What runs where
+
+| Piece | Role |
+| --- | --- |
+| [docker-compose.yml](docker-compose.yml) | Local stack: build the app on this PC, plus MongoDB, Prometheus, and Grafana |
+| [docker-compose.prod.yml](docker-compose.prod.yml) | Same stack. Frontend and backend are **pulled** from Docker Hub. Prometheus and Grafana are built on the machine from this repo |
+| [prometheus/prometheus.yml](prometheus/prometheus.yml) | Scrapes Prometheus itself, node-exporter, the MongoDB exporter, and `backend:8000/metrics` |
+| [grafana/dashboards/](grafana/dashboards/) | Host hardware dashboard and MongoDB status dashboard |
+| [.github/workflows/ci.yml](.github/workflows/ci.yml) | On push or pull request to `main`: npm build and `docker compose build` |
+| [.github/workflows/cd.yml](.github/workflows/cd.yml) | After CI succeeds on a push to `main`, or when you run the workflow by hand: push `<dockerhub-username>/todo-backend` and `<dockerhub-username>/todo-frontend` |
+| [jenkins/Jenkinsfile.ci](jenkins/Jenkinsfile.ci) | Jenkins job `mern-todo-ci`: build the two app images |
+| [jenkins/Jenkinsfile.cd](jenkins/Jenkinsfile.cd) | Jenkins job `mern-todo-cd`: log in and push the same two images |
+| [terraform/](terraform/) | Azure resource group, network, NSG, static public IP, Ubuntu 22.04 VM |
+| [ansible/](ansible/) | Install Docker and deploy `docker-compose.prod.yml` over SSH |
+
+## Secrets
+
+Do not commit tokens, `terraform.tfvars`, Terraform state, or `ansible/inventory/group_vars/vault.yml`. Those are listed in `.gitignore`.
 
 GitHub repository **Settings → Secrets and variables → Actions**:
 
@@ -11,24 +39,11 @@ GitHub repository **Settings → Secrets and variables → Actions**:
 | `DOCKERHUB_USERNAME` | Docker Hub username |
 | `DOCKERHUB_TOKEN` | Docker Hub access token with Read & Write |
 
-Do not commit the token. Jenkins CD uses a separate credential with ID `dockerhub` (username + the same token).
-
-## What runs where
-
-| Piece | Role |
-| --- | --- |
-| [docker-compose.yml](docker-compose.yml) | Local stack: build images on this PC, plus MongoDB, Prometheus, and Grafana |
-| [docker-compose.prod.yml](docker-compose.prod.yml) | Same stack, but frontend and backend are **pulled** from Docker Hub |
-| [.github/workflows/ci.yml](.github/workflows/ci.yml) | On push or pull request to `main`: npm build and `docker compose build` |
-| [.github/workflows/cd.yml](.github/workflows/cd.yml) | After CI succeeds on a push to `main`, or when you run the workflow by hand: push `username/todo-backend` and `username/todo-frontend` |
-| [jenkins/Jenkinsfile.ci](jenkins/Jenkinsfile.ci) | Jenkins job `mern-todo-ci`: build the two app images |
-| [jenkins/Jenkinsfile.cd](jenkins/Jenkinsfile.cd) | Jenkins job `mern-todo-cd`: log in and push the same two images |
-| [terraform/](terraform/) | Azure resource group, network, NSG, static public IP, Ubuntu 22.04 VM |
-| [ansible/](ansible/) | Install Docker and deploy `docker-compose.prod.yml` over SSH |
+Jenkins uses a separate credential with ID `dockerhub` (username + the same token).
 
 ## Ports
 
-| URL | Service |
+| URL on your PC | Service |
 | --- | --- |
 | http://localhost:3080 | Todo app |
 | http://localhost:8000/health | API health |
@@ -36,44 +51,63 @@ Do not commit the token. Jenkins CD uses a separate credential with ID `dockerhu
 | http://localhost:3001 | Grafana (`admin` / `admin` unless `.env` overrides it) |
 | http://localhost:8081 | Jenkins (`admin` / `admin`) |
 
-## 1. Develop on Docker Desktop
+On the VM the same services use the public IP instead of `localhost`. MongoDB port **27017** is not opened on the VM.
+
+## 1. Run the full stack on this PC
+
+From the repository root:
 
 ```powershell
 copy .env.example .env
 docker compose up -d --build
 ```
 
-Open http://localhost:3080, register, and add a task. http://localhost:8000/health should report the database connected. Prometheus targets and the Grafana **Capstone** dashboards are the monitoring check.
+Open http://localhost:3080, register, and add a task. http://localhost:8000/health should report the database connected.
+
+Prometheus: open http://localhost:9090/targets. These jobs must be **UP**:
+
+- `backend` scrapes the API `/metrics`
+- `node` scrapes host CPU, memory, and disk through node-exporter
+- `mongodb` scrapes database stats through the MongoDB exporter
+- `prometheus` scrapes Prometheus itself
+
+Grafana: open http://localhost:3001 and sign in as `admin` / `admin`. The provisioned dashboards are **Host hardware** and **MongoDB status**.
 
 ```powershell
 docker compose down
 ```
 
-## 2. GitHub CI and CD
+## 2. GitHub Actions CI and CD
 
-Push to `main`. **Actions → CI** must be green. **CD** then starts automatically and pushes:
+Push to `main`. **Actions → CI** must be green. **CD** then starts and pushes:
 
-- `cheemspoggers/todo-backend:latest` (and a short SHA tag)
-- `cheemspoggers/todo-frontend:latest` (and a short SHA tag)
+- `<dockerhub-username>/todo-backend:latest` (and a short SHA tag)
+- `<dockerhub-username>/todo-frontend:latest` (and a short SHA tag)
 
-You can also open **Actions → CD → Run workflow** after CI has succeeded at least once on `main`. Confirm the repositories on Docker Hub.
+You can also open **Actions → CD → Run workflow** after CI has succeeded at least once on `main`. Confirm both repositories on Docker Hub.
 
-## 3. Deploy the published images (stand-in for a VPS)
+CI and CD only publish images. They do not SSH to the VM. Ansible is what pulls those images onto the server.
+
+## 3. Pull the published images on this PC
+
+This checks the Hub images before they go to the VM. From the repo root:
 
 ```powershell
-docker login -u cheemspoggers
-$env:DOCKERHUB_USERNAME = "cheemspoggers"
+docker login -u <dockerhub-username>
+$env:DOCKERHUB_USERNAME = "<dockerhub-username>"
 docker compose -f docker-compose.prod.yml pull
 docker compose -f docker-compose.prod.yml up -d
 ```
 
-`docker compose ps` should show the app containers running from Hub images. Check http://localhost:3080 and http://localhost:8000/health.
+`docker compose ps` should show the app containers running from Hub images. Check http://localhost:3080 and http://localhost:8000/health. Prometheus and Grafana are still built from the local `prometheus/` and `grafana/` folders.
 
 ```powershell
 docker compose -f docker-compose.prod.yml down
 ```
 
 ## 4. Jenkins
+
+From the repo root:
 
 ```powershell
 docker compose -f docker-compose.jenkins.yml up -d --build
@@ -84,103 +118,137 @@ docker compose -f docker-compose.jenkins.yml up -d --build
 3. Restart Jenkins once so it reloads the job definitions: `docker compose -f docker-compose.jenkins.yml restart`.
 4. Run **mern-todo-ci**, then **mern-todo-cd**. The CD console should show `docker push` succeeding.
 
-## 5. Terraform (create the VPS) and Ansible (install and deploy)
+## 5. Terraform: create the VPS
 
-Terraform only creates a **new** resource group (`mern-todo-tf` by default). It does not change the VM you already made in the portal. Ansible clones `main` from GitHub, so push this repo before you deploy.
+Terraform creates a **new** resource group, `mern-todo-tf`. It does not change a VM that was created earlier in the portal.
 
-CI/CD does not change: Actions and Jenkins still push images. Ansible pulls those images.
+Tools:
 
-### 5.1 Tools
+- Terraform 1.5 or newer (`terraform version`)
+- Azure CLI. After `winget install --id Microsoft.AzureCLI -e`, close the terminal and open a new one so `az` is on `PATH`. If `terraform plan` says `az` was not found, run this in that same terminal first:
 
-- [Terraform](https://developer.hashicorp.com/terraform/install) 1.5 or newer
-- Azure CLI (`az login`) or these environment variables from an app registration that has **Contributor** on the subscription: `ARM_SUBSCRIPTION_ID`, `ARM_TENANT_ID`, `ARM_CLIENT_ID`, `ARM_CLIENT_SECRET`
-- Ansible. This PC’s Python 3.10 cannot run current Ansible on Windows (`os.get_blocking` is missing). Install Ubuntu with `wsl --install -d Ubuntu`, then inside Ubuntu run `sudo apt update && sudo apt install -y ansible`. The playbook still targets the Azure VM.
+```powershell
+$env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+Get-Command az
+```
 
-### 5.2 Create the VM
+Sign in with the same account that owns the subscription. A plain `az login` can fail with `AADSTS50076` when Azure requires MFA. Use the browser login:
+
+```powershell
+az logout
+az config set core.enable_broker_on_windows=false
+az login --tenant <tenant-id>
+az account show --query "{name:name, id:id}" -o table
+```
+
+Complete the authenticator or SMS prompt. `az account show` must print the student subscription.
+
+Create the variable file. Terraform needs only the public half of your SSH key, and `terraform.tfvars` stays uncommitted:
 
 ```powershell
 cd terraform
 copy terraform.tfvars.example terraform.tfvars
-ssh-keygen -y -f C:\Users\LENOVO\Downloads\my-free-vps_key.pem
+ssh-keygen -y -f <path-to-private-key.pem>
 ```
 
-Paste that one public-key line into `ssh_public_key` in `terraform.tfvars`.
+Paste that single `ssh-rsa` line into `ssh_public_key` in `terraform.tfvars`. Leave region and size commented out. The defaults in `variables.tf` are `koreacentral` and `Standard_B2ls_v2`.
+
+Check the plan before creating anything. Stay in the `terraform` folder:
 
 ```powershell
 terraform init
 terraform fmt -check -recursive
 terraform validate
 terraform plan
+```
+
+`plan` must say **13 to add, 0 to change, 0 to destroy**. The VM is `Standard_B2ls_v2` in `koreacentral`, user `azureuser`, Ubuntu 22.04. Open ports are **22, 3080, 8000, 9090, 3001**. Port **27017** must not appear.
+
+```powershell
 terraform apply
 terraform output deploy_url
 terraform output -raw public_ip
 ```
 
-`plan` must show a resource group, VNet, subnet, static public IP, network security group (ports **22**, **3080**, **8000**, **9090**, **3001**), NIC, and one Ubuntu VM in **Korea Central** (`Standard_B2ls_v2`, user `azureuser`). MongoDB port **27017** must not appear.
+Type `yes`. `terraform output -raw public_ip` prints the new address. The app is not running yet. Ansible does that.
 
-### 5.3 Deploy onto the VM
+## 6. Ansible: install Docker and deploy
 
-Inside Ubuntu (WSL), copy the key and point the inventory at the VM:
+Ansible does not run in Windows PowerShell on this PC. Ubuntu is already installed in WSL. From any PowerShell window:
+
+```powershell
+wsl -d Ubuntu
+```
+
+The prompt must change to a Linux prompt. `sudo` then asks for the Ubuntu user password created the first time Ubuntu opened. It is not the Windows password and not `azureuser`. If you do not remember it, open a second PowerShell and run `wsl -d Ubuntu -u root`, then `passwd YOUR_UBUNTU_USERNAME`.
+
+Inside Ubuntu:
 
 ```bash
+sudo apt update
+sudo apt install -y ansible
 mkdir -p ~/.ssh
-cp /mnt/c/Users/LENOVO/Downloads/my-free-vps_key.pem ~/.ssh/mern-todo-azure.pem
+cp <path-to-private-key.pem> ~/.ssh/mern-todo-azure.pem
 chmod 600 ~/.ssh/mern-todo-azure.pem
-cd /mnt/c/Users/LENOVO/Downloads/mern-todo-app/mern-todo-app/ansible
+ssh -i ~/.ssh/mern-todo-azure.pem <ssh-user>@<public-ip>
 ```
 
-Edit `inventory/hosts.ini`: set `ansible_host` to `terraform output -raw public_ip` (or `4.230.10.100` to redeploy the current VM). `ansible_ssh_private_key_file` should be `~/.ssh/mern-todo-azure.pem`.
+Type `yes` if SSH asks to trust the host. **Pass:** you get a shell on the VM. Type `exit`.
+
+Copy the examples and fill the fields. `hosts.ini` and `all.yml` stay on your machine and are not committed:
 
 ```bash
-ansible-playbook playbooks/site.yml --syntax-check
-ansible -i inventory/hosts.ini todo -m ping
-ansible-playbook playbooks/site.yml
-ansible-playbook playbooks/site.yml
+cd ansible
+cp inventory/hosts.ini.example inventory/hosts.ini
+cp inventory/group_vars/all.yml.example inventory/group_vars/all.yml
 ```
 
-The second playbook run is the idempotency check. Docker packages should stay `ok`, and the health wait should pass again.
+`hosts.ini` needs `ansible_host`, `ansible_user`, and `ansible_ssh_private_key_file`. `all.yml` needs `app_user`, `app_dir`, `github_repo`, `github_version`, `dockerhub_username`, and `image_tag`.
 
-Optional secrets: `cp group_vars/vault.yml.example group_vars/vault.yml`, edit it, then `ansible-vault encrypt group_vars/vault.yml` and add `--ask-vault-pass` to the playbook command.
+Deploy from the `ansible` directory inside Ubuntu:
 
-### 5.4 Prove the deployment
+```bash
+cd ansible
+ansible-playbook -i inventory/hosts.ini playbooks/site.yml --syntax-check
+ansible -i inventory/hosts.ini todo -m ping
+ansible-playbook -i inventory/hosts.ini playbooks/site.yml
+ansible-playbook -i inventory/hosts.ini playbooks/site.yml
+```
 
-From your PC, using the IP from `terraform output -raw public_ip`:
+`ping` must return `pong`. The first playbook installs Docker Engine and the Compose plugin, clones `github_repo` into `app_dir`, writes `.env`, and runs `docker compose -f docker-compose.prod.yml up -d --pull always`. It waits until `http://127.0.0.1:8000/health` returns 200. The second run is the repeat check: Docker install tasks stay `ok`, and the health check passes again.
 
-| Check | Expected |
-| --- | --- |
-| `http://IP:3080` | Todo UI loads |
-| Register, log in, add a task | Task appears |
-| `http://IP:8000/health` | `{"status":"ok","database":"connected"}` |
-| `http://IP:9090/targets` | Backend, node, and MongoDB targets **UP** |
-| `http://IP:3001` | Grafana login (`admin` / `admin` unless vault overrides it) and the Capstone dashboard |
+Push to `main` before this step. Ansible clones GitHub. It does not copy uncommitted files from the laptop. The app images still come from Docker Hub.
+
+Optional secrets: `cp inventory/group_vars/vault.yml.example inventory/group_vars/vault.yml`, edit it, then `ansible-vault encrypt inventory/group_vars/vault.yml` and add `--ask-vault-pass`. Public Hub images do not need a token.
 
 On the VM:
 
 ```bash
-docker compose -f /opt/mern-todo-app/docker-compose.prod.yml ps
+ssh -i ~/.ssh/mern-todo-azure.pem <ssh-user>@<public-ip>
+sudo docker compose -f /opt/mern-todo-app/docker-compose.prod.yml ps
 ```
 
-`todo-frontend` and `todo-backend` must be Hub images (`cheemspoggers/todo-frontend`, `cheemspoggers/todo-backend`), not locally built app images. Prometheus and Grafana are built on the VM from this repo, which matches Compose.
+`<dockerhub-username>/todo-frontend` and `<dockerhub-username>/todo-backend` must be running, plus MongoDB, Prometheus, and Grafana.
 
-### 5.5 Use the VM you already have instead of a second one
+## 7. Prove the live site
 
-Skip `terraform apply` if you want to keep `http://4.230.10.100:3080`. Point `ansible_host` at that IP. **Stop the stack you started by hand first**, or ports 3080 and 8000 are already taken:
+| Check | Expected |
+| --- | --- |
+| `http://<public-ip>:3080` | Todo UI loads |
+| Register, then add a task | The task is stored |
+| `http://<public-ip>:8000/health` | `{"status":"ok","database":"connected"}` |
+| `http://<public-ip>:9090/targets` | `backend`, `node`, `mongodb`, and `prometheus` are **UP** |
+| `http://<public-ip>:3001` | Grafana login page loads |
 
-```bash
-cd ~/mern-todo-app
-docker compose -f docker-compose.prod.yml down
-```
+Use `http://<public-ip>:3080` as the deploy link.
 
-Then run the playbook. It deploys to `/opt/mern-todo-app`. The public URL stays `http://4.230.10.100:3080`.
+## 8. Remove the Terraform VM later
 
-`terraform plan` / `terraform validate` still count as a review of the infrastructure code. For the marking story “Terraform creates the VPS”, run `terraform apply` once (new IP), deploy with Ansible, then delete the old portal VM so you are not billed twice.
-
-### 5.6 Remove the Terraform VPS
+Leave `mern-todo-tf` running while the site needs to stay online. When the course is finished, from the `terraform` folder:
 
 ```powershell
 cd terraform
 terraform destroy
 ```
 
-That deletes only the `mern-todo-tf` group. It does not delete a VM you created in the portal under a different resource group.
-
+Type `yes`. That deletes only `mern-todo-tf`. It does not delete a VM that was created in the portal under a different resource group. Delete that older VM in the portal if it is still billed.
