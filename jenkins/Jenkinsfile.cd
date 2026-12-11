@@ -25,5 +25,22 @@ pipeline {
                 }
             }
         }
+        stage('Deploy to VPS') {
+            steps {
+                withCredentials([
+                    usernamePassword(credentialsId: 'dockerhub', usernameVariable: 'DOCKERHUB_USERNAME', passwordVariable: 'DOCKERHUB_TOKEN'),
+                    string(credentialsId: 'vps-host', variable: 'SSH_HOST'),
+                    string(credentialsId: 'vps-user', variable: 'SSH_USER'),
+                    string(credentialsId: 'vps-ssh-key', variable: 'SSH_PRIVATE_KEY')
+                ]) {
+                    sh '''
+                        set -eu
+                        cd "${DEPLOY_DIR}"
+                        export GITHUB_REPO="$(git -C "${DEPLOY_DIR}" config --get remote.origin.url)"
+                        bash scripts/deploy-remote.sh
+                    '''
+                }
+            }
+        }
     }
 }

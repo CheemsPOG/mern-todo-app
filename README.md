@@ -22,9 +22,9 @@ The Terraform defaults are resource group `mern-todo-tf`, region **Korea Central
 | [prometheus/prometheus.yml](prometheus/prometheus.yml) | Scrapes Prometheus itself, node-exporter, the MongoDB exporter, and `backend:8000/metrics` |
 | [grafana/dashboards/](grafana/dashboards/) | Host hardware dashboard and MongoDB status dashboard |
 | [.github/workflows/ci.yml](.github/workflows/ci.yml) | On push or pull request to `main`: npm build and `docker compose build` |
-| [.github/workflows/cd.yml](.github/workflows/cd.yml) | After CI succeeds on a push to `main`, or when you run the workflow by hand: push `<dockerhub-username>/todo-backend` and `<dockerhub-username>/todo-frontend` |
+| [.github/workflows/cd.yml](.github/workflows/cd.yml) | After CI succeeds on a push to `main`: push the two app images, then SSH to the VPS and run Ansible |
 | [jenkins/Jenkinsfile.ci](jenkins/Jenkinsfile.ci) | Jenkins job `mern-todo-ci`: build the two app images |
-| [jenkins/Jenkinsfile.cd](jenkins/Jenkinsfile.cd) | Jenkins job `mern-todo-cd`: log in and push the same two images |
+| [jenkins/Jenkinsfile.cd](jenkins/Jenkinsfile.cd) | Jenkins job `mern-todo-cd`: push the two images, then run the same Ansible deploy |
 | [terraform/](terraform/) | Azure resource group, network, NSG, static public IP, Ubuntu 22.04 VM |
 | [ansible/](ansible/) | Install Docker and deploy `docker-compose.prod.yml` over SSH |
 
@@ -38,6 +38,10 @@ GitHub repository **Settings → Secrets and variables → Actions**:
 | --- | --- |
 | `DOCKERHUB_USERNAME` | Docker Hub username |
 | `DOCKERHUB_TOKEN` | Docker Hub access token with Read & Write |
+| `SSH_HOST` | VPS public IP |
+| `SSH_USER` | SSH user on the VPS |
+| `SSH_PRIVATE_KEY` | Private key that matches the VM |
+| `JWT_SECRET` | Optional. Same value already used on the VM |
 
 Jenkins uses a separate credential with ID `dockerhub` (username + the same token).
 
@@ -79,14 +83,14 @@ docker compose down
 
 ## 2. GitHub Actions CI and CD
 
-Push to `main`. **Actions → CI** must be green. **CD** then starts and pushes:
+Push to `main`. **Actions → CI** must be green. **CD** then pushes:
 
 - `<dockerhub-username>/todo-backend:latest` (and a short SHA tag)
 - `<dockerhub-username>/todo-frontend:latest` (and a short SHA tag)
 
-You can also open **Actions → CD → Run workflow** after CI has succeeded at least once on `main`. Confirm both repositories on Docker Hub.
+When both pushes succeed, the **Deploy to VPS** job runs [scripts/deploy-remote.sh](scripts/deploy-remote.sh). That script SSHs to `SSH_HOST` and runs the Ansible playbook, which pulls the new images and restarts the stack. You do not run Ansible by hand after a normal push.
 
-CI and CD only publish images. They do not SSH to the VM. Ansible is what pulls those images onto the server.
+You can also open **Actions → CD → Run workflow** after CI has succeeded at least once on `main`. Confirm both repositories on Docker Hub, then confirm the VM is serving the new build.
 
 ## 3. Pull the published images on this PC
 
@@ -114,9 +118,13 @@ docker compose -f docker-compose.jenkins.yml up -d --build
 ```
 
 1. Open http://localhost:8081 and sign in as `admin` / `admin`.
-2. **Manage Jenkins → Credentials → System → Global → Add Credentials**. Kind: Username with password. ID: `dockerhub`. Username: Docker Hub username. Password: the access token.
-3. Restart Jenkins once so it reloads the job definitions: `docker compose -f docker-compose.jenkins.yml restart`.
-4. Run **mern-todo-ci**, then **mern-todo-cd**. The CD console should show `docker push` succeeding.
+2. **Manage Jenkins → Credentials → System → Global → Add Credentials**.
+   - Kind: Username with password. ID: `dockerhub`. Username: Docker Hub username. Password: the access token.
+   - Kind: Secret text. ID: `vps-host`. Secret: the VPS public IP.
+   - Kind: Secret text. ID: `vps-user`. Secret: the SSH user.
+   - Kind: Secret text. ID: `vps-ssh-key`. Secret: the private key, including the `BEGIN` and `END` lines.
+3. Rebuild Jenkins so the image contains Ansible and SSH: `docker compose -f docker-compose.jenkins.yml up -d --build`.
+4. Run **mern-todo-ci**, then **mern-todo-cd**. The CD console should show `docker push`, then the Ansible playbook, then the health check.
 
 ## 5. Terraform: create the VPS
 
