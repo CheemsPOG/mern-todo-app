@@ -116,7 +116,7 @@ terraform output deploy_url
 terraform output -raw public_ip
 ```
 
-`plan` must show a resource group, VNet, subnet, static public IP, network security group (ports **22**, **3080**, **8000**, **9090**, **3001**), NIC, and one Ubuntu VM (`Standard_B2s`). MongoDB port **27017** must not appear.
+`plan` must show a resource group, VNet, subnet, static public IP, network security group (ports **22**, **3080**, **8000**, **9090**, **3001**), NIC, and one Ubuntu VM in **Korea Central** (`Standard_B2ls_v2`, user `azureuser`). MongoDB port **27017** must not appear.
 
 ### 5.3 Deploy onto the VM
 

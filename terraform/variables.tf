@@ -1,7 +1,7 @@
 variable "location" {
   description = "Azure region for the VPS."
   type        = string
-  default     = "southeastasia"
+  default     = "koreacentral"
 }
 
 variable "resource_group_name" {
@@ -17,9 +17,9 @@ variable "project_name" {
 }
 
 variable "vm_size" {
-  description = "B2s has 2 GB RAM so the full Compose stack (app + Prometheus + Grafana) can stay up."
+  description = "B2ls v2 has 2 vCPUs and 4 GiB RAM, matching the VM already used for this stack."
   type        = string
-  default     = "Standard_B2s"
+  default     = "Standard_B2ls_v2"
 }
 
 variable "admin_username" {

@@ -1,7 +1,7 @@
 # Copy to terraform.tfvars (that file is gitignored).
-# location             = "southeastasia"
+# location             = "koreacentral"
 # resource_group_name  = "mern-todo-tf"
-# vm_size              = "Standard_B2s"
+# vm_size              = "Standard_B2ls_v2"
 # admin_username       = "azureuser"
 
 # Contents of the public key only, one line. Example:
