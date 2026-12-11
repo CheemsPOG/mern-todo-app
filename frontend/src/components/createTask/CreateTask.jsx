@@ -13,23 +13,22 @@ function CreateTask() {
     const handleAdd = async (e) => {
         e.preventDefault();
         try {
-            await axios.post("/task/addTask", {title, description},{
+            const res = await axios.post("/task/addTask", {title, description},{
               headers: {
                 Authorization: `Bearer ${userToken}`
               }
             })
-            //setToast(res.data)
-            // showToast();
+            dispatch({
+                type: "ADD_TASK",
+                id: res.data.task._id,
+                title,
+                description
+            })
+            setTitle("")
+            setDescription("")
           } catch (error) {
             console.log(error);
           }
-        dispatch({
-            type: "ADD_TASK",
-            title,
-            description
-        })
-        setTitle("")
-        setDescription("")
     }
 
     // const showToast = () => {

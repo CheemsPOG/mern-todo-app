@@ -3,24 +3,31 @@ import moment from 'moment';
 import "./task.css";
 import { useContext } from 'react';
 import TaskContext from '../../context/TaskContext';
+import TokenContext from '../../context/TokenContext';
+import axios from '../../Axios/axios.js';
 import DeleteIcon from '@mui/icons-material/Delete';
-function Task({ task, id }) {
+function Task({ task }) {
     const { dispatch } = useContext(TaskContext);
+    const { userToken } = useContext(TokenContext);
 
-    const handleRemove = (e) => {
+    const handleRemove = async (e) => {
         e.preventDefault();
-        
-
+        await axios.delete(`/task/${task._id}`, {
+            headers: { Authorization: `Bearer ${userToken}` }
+        })
         dispatch({
             type: "REMOVE_TASK",
-            id
+            id: task._id
         })
     }
 
-    const handleMarkDone = (e) => {
+    const handleMarkDone = async () => {
+        await axios.put(`/task/${task._id}`, { completed: !task.completed }, {
+            headers: { Authorization: `Bearer ${userToken}` }
+        })
         dispatch({
             type: "MARK_DONE",
-            id
+            id: task._id
         })
     }
     return (
