@@ -54,6 +54,8 @@ variable "inbound_rules" {
   }))
   default = [
     { name = "ssh", port = 22, priority = 100 },
+    { name = "http", port = 80, priority = 105 },
+    { name = "https", port = 443, priority = 106 },
     { name = "app", port = 3080, priority = 110 },
     { name = "api", port = 8000, priority = 120 },
     { name = "prometheus", port = 9090, priority = 130 },

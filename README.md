@@ -2,16 +2,32 @@
 
 React, Express, and MongoDB, packaged with Docker. Prometheus and Grafana watch the host, MongoDB, and the API. GitHub Actions and Jenkins publish the frontend and backend images to Docker Hub. Terraform creates the Azure VM. Ansible installs Docker on that VM and starts `docker-compose.prod.yml`.
 
-No domain or HTTPS. After Terraform and Ansible, the app is `http://<public-ip>:3080`.
+The graded site is already running. Open these first. Do not run `terraform apply` just to review the app. That command creates or changes Azure resources.
 
-| URL | What it is |
+| URL | What the examiner should see |
 | --- | --- |
-| `http://<public-ip>:3080` | Todo app |
-| `http://<public-ip>:8000/health` | API health. Expect `{"status":"ok","database":"connected"}` |
-| `http://<public-ip>:9090` | Prometheus. Targets `backend`, `node`, `mongodb`, and `prometheus` should be **UP** |
-| `http://<public-ip>:3001` | Grafana. Dashboards: host hardware and MongoDB status |
+| http://20.196.205.165:3080 | Todo app. Register, add a task, tick the checkbox, delete the task, then reload. The tick and the delete stay. |
+| http://20.196.205.165:8000/health | `{"status":"ok","database":"connected"}` |
+| http://20.196.205.165:9090/targets | Jobs `backend`, `node`, `mongodb`, and `prometheus` are **UP** |
+| http://20.196.205.165:3001 | Grafana login. User `admin`, password `admin`. Dashboards **Host hardware** and **MongoDB status** |
+| https://gbtodoapp.ap.vn | Same todo app over HTTPS, after the domain steps in section 9. Until DNS is live, this name does not resolve. |
 
-The Terraform defaults are resource group `mern-todo-tf`, region **Korea Central**, size **Standard_B2ls_v2** (2 vCPUs, 4 GiB). The SSH user is whatever you set in `terraform.tfvars` and the Ansible inventory.
+The VM is in resource group `mern-todo-tf`, region Korea Central, size `Standard_B2ls_v2`, SSH user `azureuser`. The app container is published on port **3080**. HTTPS is terminated on the VM by Caddy, which forwards to that port. The React and Express code do not change for the domain, because the page calls the API at the relative path `/api`.
+
+## What each folder does
+
+| Path | What it is for |
+| --- | --- |
+| [backend/](backend/) | Express API. `server.js` exposes `/health`, `/metrics`, and `/api`. Tasks support create, list, **PUT** ` /api/task/:id` (checkbox), and **DELETE** ` /api/task/:id`. `Dockerfile` builds the API image. |
+| [frontend/](frontend/) | React UI. `src/Axios/axios.js` calls `/api`. `nginx.conf` proxies `/api` to the backend container. The checkbox and delete icon on each task call PUT and DELETE. `Dockerfile` builds the nginx image. |
+| [prometheus/](prometheus/) | Prometheus image plus `prometheus.yml`. Scrapes the API, node-exporter, and the MongoDB exporter. |
+| [grafana/](grafana/) | Grafana image, datasource, and two dashboards: host hardware and MongoDB status. |
+| [jenkins/](jenkins/) | Jenkins controller image, `Jenkinsfile.ci` (build), and `Jenkinsfile.cd` (push images, then Ansible). Started only from the Jenkins UI. |
+| [.github/workflows/](.github/workflows/) | `ci.yml` builds on every push. `cd.yml` pushes images and then deploys the VM. This is the automatic path. |
+| [terraform/](terraform/) | Azure resource group, network, firewall, static public IP, and the Ubuntu VM. Run by hand. It is not part of each app push. |
+| [ansible/](ansible/) | Playbook that installs Docker and starts `docker-compose.prod.yml`. GitHub Actions and Jenkins call it through [scripts/deploy-remote.sh](scripts/deploy-remote.sh). |
+| [scripts/](scripts/) | The remote deploy script. It needs `SSH_HOST`, `SSH_USER`, and `SSH_PRIVATE_KEY`. It does not store those values. |
+| Root compose files | `docker-compose.yml` builds locally. `docker-compose.prod.yml` pulls the app images from Docker Hub. `docker-compose.jenkins.yml` runs Jenkins on port 8081. |
 
 ## What runs where
 
@@ -170,7 +186,7 @@ terraform validate
 terraform plan
 ```
 
-`plan` must say **13 to add, 0 to change, 0 to destroy**. The VM is `Standard_B2ls_v2` in `koreacentral`, user `azureuser`, Ubuntu 22.04. Open ports are **22, 3080, 8000, 9090, 3001**. Port **27017** must not appear.
+`plan` must add the resource group, network, public IP, and one Ubuntu VM, and it must destroy nothing. The VM is `Standard_B2ls_v2` in `koreacentral`, user `azureuser`, Ubuntu 22.04. Open ports are **22, 80, 443, 3080, 8000, 9090, 3001**. Port **27017** must not appear. On the VM that already exists, `plan` should add only the **80** and **443** rules.
 
 ```powershell
 terraform apply
@@ -240,15 +256,9 @@ sudo docker compose -f /opt/mern-todo-app/docker-compose.prod.yml ps
 
 ## 7. Prove the live site
 
-| Check | Expected |
-| --- | --- |
-| `http://<public-ip>:3080` | Todo UI loads |
-| Register, then add a task | The task is stored |
-| `http://<public-ip>:8000/health` | `{"status":"ok","database":"connected"}` |
-| `http://<public-ip>:9090/targets` | `backend`, `node`, `mongodb`, and `prometheus` are **UP** |
-| `http://<public-ip>:3001` | Grafana login page loads |
+Use the table at the top of this file. The deploy link is **http://20.196.205.165:3080**.
 
-Use `http://<public-ip>:3080` as the deploy link.
+On a task row, the existing checkbox sends `PUT /api/task/:id`. The existing delete icon sends `DELETE /api/task/:id`. Reload the page after each action. The result must still be there.
 
 ## 8. Remove the Terraform VM later
 
@@ -260,3 +270,74 @@ terraform destroy
 ```
 
 Type `yes`. That deletes only `mern-todo-tf`. It does not delete a VM that was created in the portal under a different resource group. Delete that older VM in the portal if it is still billed.
+
+## 9. Point gbtodoapp.ap.vn at the VM and turn on HTTPS
+
+The cart screenshot is not a finished registration. Pay for **gbtodoapp.ap.vn** only, then wait until the registrar says the domain is active. The app keeps working at http://20.196.205.165:3080 the whole time. No React or Express edit is required.
+
+### 9.1 Open ports 80 and 443
+
+Caddy needs port 80 to get a certificate and port 443 to serve HTTPS. In the Azure portal, open the VM network security group and add inbound TCP **80** and **443** from `0.0.0.0/0`. Leave **3080** open so the IP link still works.
+
+The same two ports are now in `terraform/variables.tf`. From the `terraform` folder, `terraform apply` adds only those firewall rules to the existing VM. It does not replace the VM. Type `yes` only after `plan` shows two new security rules and **0 to destroy**.
+
+### 9.2 Create the DNS records
+
+In the domain panel (the same site as the cart), open DNS for `gbtodoapp.ap.vn`. Add these records. Do not change the nameservers unless the panel tells you the domain is not using its own DNS.
+
+| Type | Host | Value |
+| --- | --- | --- |
+| A | `@` | `20.196.205.165` |
+| A | `www` | `20.196.205.165` |
+
+Save. From your PC:
+
+```powershell
+nslookup gbtodoapp.ap.vn
+```
+
+**Pass:** the answer is `20.196.205.165`. This can take from a few minutes up to a few hours. Do not start the certificate step before this passes.
+
+### 9.3 Install Caddy on the VM
+
+SSH in with the same key you used for Ansible:
+
+```bash
+ssh -i ~/.ssh/mern-todo-azure.pem azureuser@20.196.205.165
+```
+
+On the VM:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y debian-keyring debian-archive-keyring apt-transport-https curl
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
+sudo apt-get update
+sudo apt-get install -y caddy
+```
+
+Write the site file:
+
+```bash
+sudo tee /etc/caddy/Caddyfile >/dev/null <<'EOF'
+gbtodoapp.ap.vn {
+	reverse_proxy 127.0.0.1:3080
+}
+EOF
+sudo systemctl reload caddy
+sudo systemctl status caddy --no-pager
+```
+
+Caddy asks Let's Encrypt for a certificate by itself. **Pass:** `systemctl status` shows `active (running)`, and https://gbtodoapp.ap.vn loads the same todo page as port 3080. The browser padlock is the HTTPS check.
+
+If Caddy fails, read `sudo journalctl -u caddy -n 50 --no-pager`. The usual causes are DNS not pointing at `20.196.205.165` yet, or ports 80 and 443 still closed in the Azure security group.
+
+### 9.4 What stays the same
+
+| Piece | After HTTPS |
+| --- | --- |
+| http://20.196.205.165:3080 | Still the direct app link |
+| GitHub Actions and Jenkins | Still push images and run Ansible. They do not configure DNS. |
+| Prometheus on 9090 and Grafana on 3001 | Still HTTP on the IP. They are not on the domain. |
+| MongoDB | Still private. Port 27017 stays closed. |
