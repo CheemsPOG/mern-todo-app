@@ -10,7 +10,7 @@ The graded site is already running. Open these first. Do not run `terraform appl
 | http://20.196.205.165:8000/health | `{"status":"ok","database":"connected"}` |
 | http://20.196.205.165:9090/targets | Jobs `backend`, `node`, `mongodb`, and `prometheus` are **UP** |
 | http://20.196.205.165:3001 | Grafana login. User `admin`, password `admin`. Dashboards **Host hardware** and **MongoDB status** |
-| https://gbtodoapp.ap.vn | Same todo app over HTTPS, after the domain steps in section 9. Until DNS is live, this name does not resolve. |
+| https://gbtodoapp.io.vn | Same todo app over HTTPS. The domain is registered at Mắt Bão. Caddy on the VM holds the certificate. |
 
 The VM is in resource group `mern-todo-tf`, region Korea Central, size `Standard_B2ls_v2`, SSH user `azureuser`. The app container is published on port **3080**. HTTPS is terminated on the VM by Caddy, which forwards to that port. The React and Express code do not change for the domain, because the page calls the API at the relative path `/api`.
 
@@ -271,57 +271,58 @@ terraform destroy
 
 Type `yes`. That deletes only `mern-todo-tf`. It does not delete a VM that was created in the portal under a different resource group. Delete that older VM in the portal if it is still billed.
 
-## 9. Point gbtodoapp.ap.vn at the VM and turn on HTTPS
+## 9. Domain and HTTPS
 
-The cart screenshot is not a finished registration. Pay for **gbtodoapp.ap.vn** only, then wait until the registrar says the domain is active. The app keeps working at http://20.196.205.165:3080 the whole time. No React or Express edit is required.
+The public name is **gbtodoapp.io.vn**, registered at [Mắt Bão](https://id.matbao.net) until 12/12/2027. It points at the same VM as http://20.196.205.165:3080. No React or Express edit is required, because the page calls `/api` on the same host. Ansible and the GitHub deploy do not manage DNS or Caddy. A later push still updates the containers on port 3080, and Caddy keeps forwarding to them.
 
-### 9.1 Open ports 80 and 443
+### 9.1 Ports 80 and 443
 
-Caddy needs port 80 to get a certificate and port 443 to serve HTTPS. In the Azure portal, open the VM network security group and add inbound TCP **80** and **443** from `0.0.0.0/0`. Leave **3080** open so the IP link still works.
+Caddy uses port 80 for the certificate and port 443 for HTTPS. The VM security group `mern-todo-nsg` in resource group `mern-todo-tf` allows inbound TCP **80** (priority 105, name `http`) and **443** (priority 106, name `https`) from `0.0.0.0/0`. Port **3080** stays open so the IP link still works. The same two ports are listed in `terraform/variables.tf`. On this existing VM they were added in the Azure portal. A later `terraform apply` should show those rules already present and **0 to destroy**.
 
-The same two ports are now in `terraform/variables.tf`. From the `terraform` folder, `terraform apply` adds only those firewall rules to the existing VM. It does not replace the VM. Type `yes` only after `plan` shows two new security rules and **0 to destroy**.
+### 9.2 DNS records
 
-### 9.2 Create the DNS records
+In Mắt Bão: **Tên miền → Quản lý tên miền → gbtodoapp.io.vn → Bản ghi DNS**. Nameservers stay `ns1.matbao.vn` and `ns2.matbao.vn`. The live records are:
 
-In the domain panel (the same site as the cart), open DNS for `gbtodoapp.ap.vn`. Add these records. Do not change the nameservers unless the panel tells you the domain is not using its own DNS.
+| Host | Type | Value | TTL |
+| --- | --- | --- | --- |
+| `@` | A | `20.196.205.165` | 3600 |
+| `www` | A | `20.196.205.165` | 3600 |
+| `@` | NS | `ns1.matbao.vn`, `ns2.matbao.vn` | 3600 |
 
-| Type | Host | Value |
-| --- | --- | --- |
-| A | `@` | `20.196.205.165` |
-| A | `www` | `20.196.205.165` |
+The host for the first row is the symbol `@`, which means `gbtodoapp.io.vn` itself. The letter `a` would only create `a.gbtodoapp.io.vn`.
 
-Save. From your PC:
+Check from the PC:
 
 ```powershell
-nslookup gbtodoapp.ap.vn
+nslookup gbtodoapp.io.vn 1.1.1.1
 ```
 
-**Pass:** the answer is `20.196.205.165`. This can take from a few minutes up to a few hours. Do not start the certificate step before this passes.
+**Pass:** the answer is `20.196.205.165`. A lookup that omits `1.1.1.1` uses `8.8.8.8`. Google can keep an older empty answer for about an hour after the `@` record is saved. The nameservers at Mắt Bão already have the address when `nslookup gbtodoapp.io.vn ns1.matbao.vn` prints `20.196.205.165`.
 
-### 9.3 Install Caddy on the VM
+### 9.3 Caddy on the VM
 
-SSH in with the same key you used for Ansible:
+Caddy is installed on the VM and enabled at boot. The site file is `/etc/caddy/Caddyfile`:
+
+```text
+gbtodoapp.io.vn {
+	reverse_proxy 127.0.0.1:3080
+}
+```
+
+Caddy obtained the certificate from Let's Encrypt. **Pass:** `systemctl status caddy` shows `active (running)`, and https://gbtodoapp.io.vn loads the same todo page as port 3080.
+
+To install it again on a new VM, SSH in with the same key used for Ansible, then:
 
 ```bash
 ssh -i ~/.ssh/mern-todo-azure.pem azureuser@20.196.205.165
-```
-
-On the VM:
-
-```bash
 sudo apt-get update
 sudo apt-get install -y debian-keyring debian-archive-keyring apt-transport-https curl
 curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
 curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
 sudo apt-get update
 sudo apt-get install -y caddy
-```
-
-Write the site file:
-
-```bash
 sudo tee /etc/caddy/Caddyfile >/dev/null <<'EOF'
-gbtodoapp.ap.vn {
+gbtodoapp.io.vn {
 	reverse_proxy 127.0.0.1:3080
 }
 EOF
@@ -329,13 +330,13 @@ sudo systemctl reload caddy
 sudo systemctl status caddy --no-pager
 ```
 
-Caddy asks Let's Encrypt for a certificate by itself. **Pass:** `systemctl status` shows `active (running)`, and https://gbtodoapp.ap.vn loads the same todo page as port 3080. The browser padlock is the HTTPS check.
+From Windows PowerShell the key file is `C:\Users\LENOVO\Downloads\myfreevps_key.pem`. Run the `apt-get` and `tee` commands only after the prompt is `azureuser@mern-todo-vm`.
 
-If Caddy fails, read `sudo journalctl -u caddy -n 50 --no-pager`. The usual causes are DNS not pointing at `20.196.205.165` yet, or ports 80 and 443 still closed in the Azure security group.
+If Caddy fails, read `sudo journalctl -u caddy -n 50 --no-pager`. The usual causes are the `@` record not answering `20.196.205.165` yet, or ports 80 and 443 still closed.
 
 ### 9.4 What stays the same
 
-| Piece | After HTTPS |
+| Piece | With this domain |
 | --- | --- |
 | http://20.196.205.165:3080 | Still the direct app link |
 | GitHub Actions and Jenkins | Still push images and run Ansible. They do not configure DNS. |
